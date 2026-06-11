@@ -1,0 +1,10 @@
+{
+  "name": "Eburon AI Translator",
+  "description": "Professional real-time dual translator with Firebase authentication and persistent history storage.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
