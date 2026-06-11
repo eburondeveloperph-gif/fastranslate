@@ -13,7 +13,12 @@ export default function Header() {
   return (
     <header className="flex items-center justify-between p-4 bg-transparent">
       <div className="header-left">
-        <h1 className="text-xl font-bold text-white">Eburon AI Translator</h1>
+        <img
+          src="https://eburon.ai/icon-eburon.svg"
+          alt="Eburon Logo"
+          className="h-8 w-auto object-contain"
+          referrerPolicy="no-referrer"
+        />
       </div>
       <div className="header-right flex items-center gap-4">
         {user && (
