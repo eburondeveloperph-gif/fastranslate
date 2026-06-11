@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useSettings, useUI } from '../lib/state';
 import c from 'classnames';
 import { useLiveAPIContext } from '../contexts/LiveAPIContext';
-import { useAuth, clearUserConversations, db } from '../lib/auth';
+import { useAuth, clearUserConversations, db, handleFirestoreError } from '../lib/auth';
 import { useHistoryStore, HistoryItem } from '../lib/history';
 import { AVAILABLE_LANGUAGES, AVAILABLE_VOICES } from '../lib/constants';
 import jsPDF from 'jspdf';
@@ -30,8 +30,9 @@ export default function Sidebar() {
       return;
     }
 
+    const path = `users/${user.id}/translations`;
     const q = query(
-      collection(db, 'users', user.id, 'translations'),
+      collection(db, path),
       orderBy('timestamp', 'desc')
     );
 
@@ -42,6 +43,8 @@ export default function Sidebar() {
         timestamp: doc.data().timestamp?.toDate() || new Date(),
       } as HistoryItem));
       setHistory(items);
+    }, (error) => {
+      handleFirestoreError(error, 'get' as any, path);
     });
 
     return () => unsubscribe();

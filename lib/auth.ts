@@ -26,7 +26,8 @@ import {
   where, 
   getDocs, 
   deleteDoc,
-  writeBatch
+  writeBatch,
+  getDocFromServer
 } from 'firebase/firestore';
 import { create } from 'zustand';
 import { ConversationTurn } from './state';
@@ -36,6 +37,65 @@ import firebaseConfig from '../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  }
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData?.map(provider => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
+    },
+    operationType,
+    path
+  }
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+// Test connection on boot
+(async () => {
+  try {
+    // Attempt to read a non-existent doc from a test collection just to see if we get a PERMISSION_DENIED or a connection error
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error: any) {
+    if (error.message?.includes('the client is offline')) {
+      console.error("Please check your Firebase configuration.");
+    }
+  }
+})();
 
 // --- AUTH STORE ---
 interface UserProfile {
@@ -91,10 +151,14 @@ onAuthStateChanged(auth, async (firebaseUser) => {
     };
     
     // Sync user to Firestore
-    await setDoc(doc(db, 'users', firebaseUser.uid), {
-      ...profile,
-      updatedAt: serverTimestamp(),
-    }, { merge: true });
+    try {
+      await setDoc(doc(db, 'users', firebaseUser.uid), {
+        ...profile,
+        updatedAt: serverTimestamp(),
+      }, { merge: true });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `users/${firebaseUser.uid}`);
+    }
     
     useAuth.getState().setUser(profile);
   } else {
@@ -110,19 +174,20 @@ export const updateUserSettings = async (userId: string, newSettings: Partial<{ 
       updatedAt: serverTimestamp(),
     }, { merge: true });
   } catch (error) {
-    console.error('Error saving settings to Firestore:', error);
+    handleFirestoreError(error, OperationType.WRITE, `users/${userId}`);
   }
 };
 
 export const saveTranslationHistory = async (userId: string, data: { sourceText: string, translatedText: string, lang1: string, lang2: string }) => {
+  const path = `users/${userId}/translations`;
   try {
-    await addDoc(collection(db, 'users', userId, 'translations'), {
+    await addDoc(collection(db, path), {
       ...data,
       timestamp: serverTimestamp(),
       userId: userId
     });
   } catch (error) {
-    console.error('Error saving translation history to Firestore:', error);
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 };
 
@@ -130,20 +195,22 @@ export const updateUserConversations = async (userId: string, turns: Conversatio
   const lastTurn = turns[turns.length - 1];
   if (!lastTurn || !lastTurn.isFinal) return;
 
+  const path = `users/${userId}/translations`;
   try {
-    await addDoc(collection(db, 'users', userId, 'translations'), {
+    await addDoc(collection(db, path), {
       role: lastTurn.role,
       text: lastTurn.text,
       timestamp: serverTimestamp(),
       userId: userId
     });
   } catch (error) {
-    console.error('Error saving turn to Firestore:', error);
+    handleFirestoreError(error, OperationType.CREATE, path);
   }
 };
 
 export const clearUserConversations = async (userId: string) => {
-  const translationsRef = collection(db, 'users', userId, 'translations');
+  const path = `users/${userId}/translations`;
+  const translationsRef = collection(db, path);
   const q = query(translationsRef);
   
   try {
@@ -154,6 +221,6 @@ export const clearUserConversations = async (userId: string) => {
     });
     await batch.commit();
   } catch (error) {
-    console.error('Error clearing history from Firestore:', error);
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 };
